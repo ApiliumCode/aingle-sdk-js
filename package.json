@@ -1,0 +1,63 @@
+{
+  "name": "@anthropic/aingle-sdk",
+  "version": "0.1.0",
+  "description": "AIngle SDK for JavaScript/TypeScript - Web, Node.js, React Native",
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "types": "./dist/types/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "npm run build:cjs && npm run build:esm && npm run build:types",
+    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:esm": "tsc -p tsconfig.esm.json",
+    "build:types": "tsc -p tsconfig.types.json",
+    "build:wasm": "wasm-pack build --target web ../aingle/crates/aingle_minimal --out-dir ../aingle-sdk-js/src/wasm",
+    "test": "vitest",
+    "test:coverage": "vitest --coverage",
+    "lint": "eslint src --ext .ts,.tsx",
+    "lint:fix": "eslint src --ext .ts,.tsx --fix",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "prepublishOnly": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ApiliumCode/aingle-sdk-js.git"
+  },
+  "keywords": [
+    "aingle",
+    "distributed",
+    "dag",
+    "iot",
+    "blockchain",
+    "p2p",
+    "sdk"
+  ],
+  "author": "Apilium Technologies <hello@apilium.com>",
+  "license": "Apache-2.0",
+  "bugs": {
+    "url": "https://github.com/ApiliumCode/aingle-sdk-js/issues"
+  },
+  "homepage": "https://apilium.com",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.57.0",
+    "prettier": "^3.2.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.6.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
