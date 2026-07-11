@@ -41,13 +41,20 @@ export interface AIngleClientConfig {
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:19090';
 
+/** Strip trailing slashes without a regex (avoids any ReDoS surface on user input). */
+function stripTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return s.slice(0, end);
+}
+
 export class AIngleClient {
   private readonly baseUrl: string;
   private readonly token?: string;
   private readonly timeoutMs?: number;
 
   constructor(config: AIngleClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+    this.baseUrl = stripTrailingSlashes(config.baseUrl ?? DEFAULT_BASE_URL);
     this.token = config.token;
     this.timeoutMs = config.timeoutMs;
   }
