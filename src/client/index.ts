@@ -1,141 +1,300 @@
 /**
- * AIngle Client - Main entry point for interacting with AIngle network
+ * AIngleClient - HTTP client for the AIngle Cortex REST API.
+ *
+ * AIngle is the verifiable memory cortex for AI agents: a semantic graph plus
+ * vector memory served over REST. This client uses the native `fetch` (Node
+ * 18+ global) and has zero runtime dependencies.
  */
 
-import type { Entry, EntryHash, NodeInfo } from '../types';
+import {
+  AIngleError,
+  type BatchTriplesResponse,
+  type CreateTriple,
+  type HealthResponse,
+  type ListTriplesOptions,
+  type ListTriplesResponse,
+  type MemoryStatsResponse,
+  type PredicatesOptions,
+  type PredicatesResponse,
+  type QueryOptions,
+  type QueryResponse,
+  type RecallOptions,
+  type RecallResult,
+  type RememberOptions,
+  type RememberResponse,
+  type SearchOptions,
+  type StatsResponse,
+  type SubjectsOptions,
+  type SubjectsResponse,
+  type Triple,
+  type Value,
+} from '../types';
 
 export interface AIngleClientConfig {
-  /** Node URL to connect to */
-  nodeUrl?: string;
-  /** WebSocket URL for real-time updates */
-  wsUrl?: string;
-  /** Request timeout in milliseconds */
-  timeout?: number;
-  /** Enable debug logging */
-  debug?: boolean;
+  /** Base URL of the AIngle Cortex server. Default: `http://127.0.0.1:19090`. */
+  baseUrl?: string;
+  /** Optional bearer token sent as `Authorization: Bearer <token>`. */
+  token?: string;
+  /** Per-request timeout in milliseconds (via AbortController). */
+  timeoutMs?: number;
 }
 
-const DEFAULT_CONFIG: Required<AIngleClientConfig> = {
-  nodeUrl: 'http://localhost:8080',
-  wsUrl: 'ws://localhost:8081',
-  timeout: 30000,
-  debug: false,
-};
+const DEFAULT_BASE_URL = 'http://127.0.0.1:19090';
 
-/**
- * AIngle Client for interacting with AIngle nodes
- *
- * @example
- * ```typescript
- * import { AIngleClient } from '@anthropic/aingle-sdk';
- *
- * const client = new AIngleClient({
- *   nodeUrl: 'http://localhost:8080',
- * });
- *
- * // Create an entry
- * const hash = await client.createEntry({ data: 'Hello, AIngle!' });
- *
- * // Retrieve an entry
- * const entry = await client.getEntry(hash);
- * ```
- */
 export class AIngleClient {
-  private config: Required<AIngleClientConfig>;
-  private ws: WebSocket | null = null;
+  private readonly baseUrl: string;
+  private readonly token?: string;
+  private readonly timeoutMs?: number;
 
   constructor(config: AIngleClientConfig = {}) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
+    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+    this.token = config.token;
+    this.timeoutMs = config.timeoutMs;
   }
 
-  /**
-   * Connect to the AIngle node
-   */
-  async connect(): Promise<void> {
-    if (this.config.debug) {
-      console.log(`Connecting to ${this.config.nodeUrl}`);
-    }
-    // TODO: Implement connection logic
+  // -------------------------------------------------------------------------
+  // Health & stats
+  // -------------------------------------------------------------------------
+
+  health(): Promise<HealthResponse> {
+    return this.request<HealthResponse>('GET', '/api/v1/health');
   }
 
-  /**
-   * Disconnect from the AIngle node
-   */
-  async disconnect(): Promise<void> {
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
+  stats(): Promise<StatsResponse> {
+    return this.request<StatsResponse>('GET', '/api/v1/stats');
   }
 
-  /**
-   * Create a new entry in the DAG
-   */
-  async createEntry(data: unknown): Promise<EntryHash> {
-    const response = await fetch(`${this.config.nodeUrl}/api/v1/entries`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data }),
+  // -------------------------------------------------------------------------
+  // Memory
+  // -------------------------------------------------------------------------
+
+  remember(
+    entryType: string,
+    data: unknown,
+    options: RememberOptions = {},
+  ): Promise<RememberResponse> {
+    return this.request<RememberResponse>('POST', '/api/v1/memory/remember', {
+      entry_type: entryType,
+      data,
+      tags: options.tags ?? [],
+      importance: options.importance ?? 0,
+      embedding: options.embedding,
     });
-
-    if (!response.ok) {
-      throw new Error(`Failed to create entry: ${response.statusText}`);
-    }
-
-    const result = await response.json();
-    return result.hash;
   }
 
-  /**
-   * Retrieve an entry by hash
-   */
-  async getEntry(hash: EntryHash): Promise<Entry | null> {
-    const response = await fetch(
-      `${this.config.nodeUrl}/api/v1/entries/${hash}`,
+  recall(options: RecallOptions = {}): Promise<RecallResult[]> {
+    return this.request<RecallResult[]>('POST', '/api/v1/memory/recall', {
+      text: options.text,
+      tags: options.tags ?? [],
+      entry_type: options.entryType,
+      min_importance: options.minImportance,
+      limit: options.limit,
+    });
+  }
+
+  search(options: SearchOptions): Promise<RecallResult[]> {
+    return this.request<RecallResult[]>('POST', '/api/v1/memory/search', {
+      embedding: options.embedding,
+      k: options.k,
+      min_similarity: options.minSimilarity ?? 0,
+      entry_type: options.entryType,
+      tags: options.tags,
+    });
+  }
+
+  memoryStats(): Promise<MemoryStatsResponse> {
+    return this.request<MemoryStatsResponse>('GET', '/api/v1/memory/stats');
+  }
+
+  forget(id: string): Promise<void> {
+    return this.request<void>('DELETE', `/api/v1/memory/${encodeURIComponent(id)}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // Triples
+  // -------------------------------------------------------------------------
+
+  createTriple(
+    subject: string,
+    predicate: string,
+    object: Value,
+  ): Promise<Triple> {
+    return this.request<Triple>('POST', '/api/v1/triples', {
+      subject,
+      predicate,
+      object,
+    });
+  }
+
+  listTriples(options: ListTriplesOptions = {}): Promise<ListTriplesResponse> {
+    const query = this.buildQuery({
+      subject: options.subject,
+      predicate: options.predicate,
+      object: encodeValue(options.object),
+      limit: options.limit,
+      offset: options.offset,
+    });
+    return this.request<ListTriplesResponse>('GET', `/api/v1/triples${query}`);
+  }
+
+  createTriples(triples: CreateTriple[]): Promise<BatchTriplesResponse> {
+    return this.request<BatchTriplesResponse>('POST', '/api/v1/triples/batch', {
+      triples,
+    });
+  }
+
+  getTriple(id: string): Promise<Triple> {
+    return this.request<Triple>(
+      'GET',
+      `/api/v1/triples/${encodeURIComponent(id)}`,
     );
-
-    if (response.status === 404) {
-      return null;
-    }
-
-    if (!response.ok) {
-      throw new Error(`Failed to get entry: ${response.statusText}`);
-    }
-
-    return response.json();
   }
 
-  /**
-   * Get node information
-   */
-  async getNodeInfo(): Promise<NodeInfo> {
-    const response = await fetch(`${this.config.nodeUrl}/api/v1/info`);
-
-    if (!response.ok) {
-      throw new Error(`Failed to get node info: ${response.statusText}`);
-    }
-
-    return response.json();
+  deleteTriple(id: string): Promise<void> {
+    return this.request<void>(
+      'DELETE',
+      `/api/v1/triples/${encodeURIComponent(id)}`,
+    );
   }
 
-  /**
-   * Subscribe to real-time updates
-   */
-  subscribe(
-    callback: (entry: Entry) => void,
-  ): () => void {
-    this.ws = new WebSocket(this.config.wsUrl);
+  // -------------------------------------------------------------------------
+  // Query
+  // -------------------------------------------------------------------------
 
-    this.ws.onmessage = (event) => {
-      const entry = JSON.parse(event.data);
-      callback(entry);
-    };
+  query(options: QueryOptions = {}): Promise<QueryResponse> {
+    return this.request<QueryResponse>('POST', '/api/v1/query', {
+      subject: options.subject,
+      predicate: options.predicate,
+      object: options.object,
+      limit: options.limit,
+    });
+  }
 
-    return () => {
-      if (this.ws) {
-        this.ws.close();
-        this.ws = null;
+  subjects(options: SubjectsOptions = {}): Promise<SubjectsResponse> {
+    const query = this.buildQuery({
+      predicate: options.predicate,
+      limit: options.limit,
+    });
+    return this.request<SubjectsResponse>(
+      'GET',
+      `/api/v1/query/subjects${query}`,
+    );
+  }
+
+  predicates(options: PredicatesOptions = {}): Promise<PredicatesResponse> {
+    const query = this.buildQuery({
+      subject: options.subject,
+      limit: options.limit,
+    });
+    return this.request<PredicatesResponse>(
+      'GET',
+      `/api/v1/query/predicates${query}`,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------
+
+  private buildQuery(
+    params: Record<string, string | number | undefined>,
+  ): string {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        search.append(key, String(value));
       }
-    };
+    }
+    const qs = search.toString();
+    return qs ? `?${qs}` : '';
+  }
+
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (this.timeoutMs !== undefined) {
+      timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) {
+        throw new AIngleError(0, `Request timed out after ${this.timeoutMs}ms`);
+      }
+      throw new AIngleError(
+        0,
+        err instanceof Error ? err.message : 'Network request failed',
+      );
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+
+    if (!response.ok) {
+      throw new AIngleError(response.status, await extractError(response));
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    const text = await response.text();
+    if (text.length === 0) {
+      return undefined as T;
+    }
+    return JSON.parse(text) as T;
+  }
+}
+
+/** Encode a triple `Value` for use in a URL query parameter. */
+function encodeValue(value: Value | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+/** Pull a human-readable message out of a non-2xx response body. */
+async function extractError(response: Response): Promise<string> {
+  const fallback = response.statusText || `HTTP ${response.status}`;
+  try {
+    const text = await response.text();
+    if (text.length === 0) {
+      return fallback;
+    }
+    try {
+      const parsed = JSON.parse(text) as {
+        message?: string;
+        error?: string;
+      };
+      return parsed.message ?? parsed.error ?? text;
+    } catch {
+      return text;
+    }
+  } catch {
+    return fallback;
   }
 }
