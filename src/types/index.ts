@@ -1,134 +1,222 @@
 /**
- * AIngle SDK Type Definitions
+ * AIngle Cortex SDK type definitions.
+ *
+ * These models mirror the AIngle Cortex REST API (v0.2). AIngle is the
+ * verifiable memory cortex for AI agents: a semantic graph plus vector memory
+ * served over REST.
  */
-
-/** Entry hash (Blake3 hash as hex string) */
-export type EntryHash = string;
-
-/** Agent public key (Ed25519 as hex string) */
-export type AgentPubKey = string;
-
-/** Timestamp in milliseconds since Unix epoch */
-export type Timestamp = number;
 
 /**
- * Entry in the AIngle DAG
+ * A triple's `object` is an untagged union serialized as the raw JSON value:
+ *   string  -> "hello"
+ *   integer -> 42
+ *   float   -> 4.2
+ *   boolean -> true
+ *   node ref (IRI) -> { node: "http://example.org/thing" }
  */
-export interface Entry {
-  /** Unique hash of this entry */
-  hash: EntryHash;
-  /** Author's public key */
-  author: AgentPubKey;
-  /** Parent entry hashes */
-  parents: EntryHash[];
-  /** Entry payload */
+export type Value = string | number | boolean | NodeRef;
+
+/** A reference to another node (an IRI) in the semantic graph. */
+export interface NodeRef {
+  node: string;
+}
+
+// ---------------------------------------------------------------------------
+// Health & stats
+// ---------------------------------------------------------------------------
+
+export interface ComponentHealth {
+  status: string;
+  message?: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  components: {
+    graph: ComponentHealth;
+    logic: ComponentHealth;
+  };
+}
+
+export interface StatsResponse {
+  graph: {
+    triple_count: number;
+    subject_count: number;
+    predicate_count: number;
+    object_count: number;
+  };
+  server: {
+    connected_clients: number;
+    uptime_seconds: number;
+    version: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Memory
+// ---------------------------------------------------------------------------
+
+export interface RememberRequest {
+  entry_type: string;
   data: unknown;
-  /** Creation timestamp */
-  timestamp: Timestamp;
-  /** Sequence number for this author */
-  sequence: number;
-  /** Entry signature */
-  signature: string;
+  tags?: string[];
+  importance?: number;
+  embedding?: number[];
 }
 
-/**
- * Node information
- */
-export interface NodeInfo {
-  /** Node ID */
-  nodeId: string;
-  /** Node version */
-  version: string;
-  /** Uptime in seconds */
-  uptime: number;
-  /** Number of entries */
-  entriesCount: number;
-  /** Number of connected peers */
-  peersCount: number;
-  /** Storage backend */
-  storageBackend: 'sqlite' | 'rocksdb' | 'memory';
-  /** Enabled features */
-  features: string[];
+export interface RememberResponse {
+  id: string;
 }
 
-/**
- * Peer information
- */
-export interface PeerInfo {
-  /** Peer ID */
-  peerId: string;
-  /** Peer address */
-  address: string;
-  /** Connection quality (0-100) */
-  quality: number;
-  /** Last seen timestamp */
-  lastSeen: Timestamp;
-  /** Peer's latest sequence number */
-  latestSeq: number;
-}
-
-/**
- * Gossip message
- */
-export interface GossipMessage {
-  /** Message type */
-  type: 'have' | 'want' | 'entry' | 'sync';
-  /** Sender ID */
-  from: string;
-  /** Message payload */
-  payload: unknown;
-}
-
-/**
- * Sync status
- */
-export interface SyncStatus {
-  /** Whether sync is in progress */
-  syncing: boolean;
-  /** Number of entries to sync */
-  pending: number;
-  /** Last sync timestamp */
-  lastSync: Timestamp;
-}
-
-/**
- * Query options
- */
-export interface QueryOptions {
-  /** Maximum number of results */
+export interface RecallRequest {
+  text?: string;
+  tags?: string[];
+  entry_type?: string;
+  min_importance?: number;
   limit?: number;
-  /** Offset for pagination */
+}
+
+export interface RecallResult {
+  id: string;
+  entry_type: string;
+  data: unknown;
+  tags: string[];
+  importance: number;
+  relevance: number;
+  source: string;
+  created_at: string;
+  last_accessed: string;
+  access_count: number;
+}
+
+export interface VectorSearchRequest {
+  embedding: number[];
+  k: number;
+  min_similarity?: number;
+  entry_type?: string;
+  tags?: string[];
+}
+
+export interface MemoryStatsResponse {
+  stm_count: number;
+  stm_capacity: number;
+  ltm_entity_count: number;
+  ltm_link_count: number;
+  total_memory_bytes: number;
+}
+
+// ---------------------------------------------------------------------------
+// Triples
+// ---------------------------------------------------------------------------
+
+export interface Triple {
+  id?: string;
+  subject: string;
+  predicate: string;
+  object: Value;
+  created_at?: string;
+}
+
+export interface CreateTriple {
+  subject: string;
+  predicate: string;
+  object: Value;
+}
+
+export interface ListTriplesResponse {
+  triples: Triple[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface BatchTriplesResponse {
+  inserted: Triple[];
+  total: number;
+  duplicates: number;
+}
+
+// ---------------------------------------------------------------------------
+// Query
+// ---------------------------------------------------------------------------
+
+export interface QueryResponse {
+  matches: Triple[];
+  total: number;
+  pattern: unknown;
+}
+
+export interface SubjectsResponse {
+  subjects: string[];
+  total: number;
+}
+
+export interface PredicatesResponse {
+  predicates: string[];
+  total: number;
+}
+
+// ---------------------------------------------------------------------------
+// Options bags (SDK-facing)
+// ---------------------------------------------------------------------------
+
+export interface RememberOptions {
+  tags?: string[];
+  importance?: number;
+  embedding?: number[];
+}
+
+export interface RecallOptions {
+  text?: string;
+  tags?: string[];
+  entryType?: string;
+  minImportance?: number;
+  limit?: number;
+}
+
+export interface SearchOptions {
+  embedding: number[];
+  k: number;
+  minSimilarity?: number;
+  entryType?: string;
+  tags?: string[];
+}
+
+export interface ListTriplesOptions {
+  subject?: string;
+  predicate?: string;
+  object?: Value;
+  limit?: number;
   offset?: number;
-  /** Filter by author */
-  author?: AgentPubKey;
-  /** Filter by timestamp range */
-  after?: Timestamp;
-  before?: Timestamp;
+}
+
+export interface QueryOptions {
+  subject?: string;
+  predicate?: string;
+  object?: Value;
+  limit?: number;
+}
+
+export interface SubjectsOptions {
+  predicate?: string;
+  limit?: number;
+}
+
+export interface PredicatesOptions {
+  subject?: string;
+  limit?: number;
 }
 
 /**
- * Error codes
- */
-export enum ErrorCode {
-  ConnectionFailed = 'CONNECTION_FAILED',
-  Timeout = 'TIMEOUT',
-  NotFound = 'NOT_FOUND',
-  InvalidEntry = 'INVALID_ENTRY',
-  StorageError = 'STORAGE_ERROR',
-  NetworkError = 'NETWORK_ERROR',
-  AuthError = 'AUTH_ERROR',
-}
-
-/**
- * SDK Error
+ * Typed error raised for any non-2xx response from the AIngle Cortex API,
+ * or for transport/timeout failures (`status` is 0 in those cases).
  */
 export class AIngleError extends Error {
-  constructor(
-    public code: ErrorCode,
-    message: string,
-    public cause?: unknown,
-  ) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.name = 'AIngleError';
+    this.status = status;
   }
 }
