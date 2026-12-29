@@ -5,6 +5,11 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { requestJson } from './http.js';
 import { AIngleError } from './types/index.js';
 
+export interface ConnectRelation {
+  readonly predicate: string;
+  readonly object: string;
+}
+
 export type ConnectEvent = {
   source: string;
   id: string;
@@ -12,6 +17,7 @@ export type ConnectEvent = {
   occurredAt: string;
   summary: string;
   dependsOn?: readonly string[];
+  relations?: readonly ConnectRelation[];
 } & (
   | { kind: 'memory' | 'fact' | 'decision' | 'action' | 'outcome'; supersedes?: never }
   | { kind: 'correction'; supersedes: string }
@@ -44,6 +50,7 @@ const fields = new Set([
   'summary',
   'dependsOn',
   'supersedes',
+  'relations',
 ]);
 const kinds = new Set(['memory', 'fact', 'decision', 'action', 'outcome', 'correction']);
 
@@ -60,6 +67,34 @@ function text(value: unknown, limit: number): value is string {
 
 function iri(value: unknown) {
   return text(value, 1024) && /^(?:https?:\/\/|urn:)[^<>"{}|\\^\x00-\x20]+$/.test(value);
+}
+
+function validRelations(value: unknown, source: string) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 4) return false;
+  const seen = new Set<string>();
+  const prefix = 'urn:aingle:entity:v1:' + source + ':';
+  for (const link of value) {
+    if (
+      !link ||
+      typeof link !== 'object' ||
+      Object.keys(link).length !== 2 ||
+      !Object.hasOwn(link, 'predicate') ||
+      !Object.hasOwn(link, 'object')
+    )
+      return false;
+    const { predicate, object } = link;
+    if (
+      typeof predicate !== 'string' ||
+      !/^urn:aingle:relation:v1:[A-Za-z][A-Za-z0-9_]{0,47}$/.test(predicate) ||
+      seen.has(predicate) ||
+      typeof object !== 'string' ||
+      !object.startsWith(prefix) ||
+      !/^[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$/.test(object.slice(prefix.length))
+    )
+      return false;
+    seen.add(predicate);
+  }
+  return true;
 }
 
 // Validate the serialized snapshot, so getters or later mutations cannot
@@ -81,6 +116,7 @@ function describe(raw: string) {
     typeof id !== 'string' ||
     !name.test(id) ||
     !kinds.has(kind) ||
+    (event.relations !== undefined && !validRelations(event.relations, source)) ||
     !iri(agent) ||
     typeof occurredAt !== 'string' ||
     !validTime(occurredAt) ||
@@ -95,6 +131,13 @@ function describe(raw: string) {
     (kind === 'correction' ? !iri(supersedes) || supersedes === subject : supersedes !== undefined)
   ) {
     throw new TypeError('Invalid Connect event');
+  }
+  // JSON.parse collapses duplicate keys, including escaped aliases. In a validated
+  // event the only nested objects are two-member links. Count separators outside
+  // JSON strings against that schema without reserializing the signed bytes.
+  const members = raw.replace(/"(?:\\.|[^"\\])*"/g, '').match(/:/g)?.length;
+  if (members !== Object.keys(event).length + 2 * (event.relations?.length ?? 0)) {
+    throw new TypeError('Duplicate Connect event fields');
   }
   return { subject, digest: bytesToHex(blake3(bytes)) };
 }

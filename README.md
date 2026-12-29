@@ -158,6 +158,18 @@ export async function deliver(event, seed, trustedPublicKey, port) {
 
 The event requires `source`, `id`, `kind`, `agent`, `occurredAt` (RFC 3339) and `summary`. The kind is `fact`, `memory`, `decision`, `action`, `outcome` or `correction`. List up to 32 distinct evidence URIs in `dependsOn`. Only a correction requires and permits `supersedes`. Give the correction a new ID. Keep secrets and personal data out of events. Studio retains the exact signed bytes.
 
+Optionally include one to four signed links in `relations`. Each object has
+exactly two fields. Use a distinct `predicate` for each link and scope the
+`object` to the event source. For a source named `lab`, a synthetic example is
+
+```json
+[{"predicate":"urn:aingle:relation:v1:paidBy","object":"urn:aingle:entity:v1:lab:Account:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
+```
+
+The role and entity type must match `[A-Za-z][A-Za-z0-9_]{0,47}`. Supply an
+opaque 64-character lowercase hexadecimal identifier. The SDK signs the
+provided value verbatim. Keep raw business identifiers outside the event.
+
 `signEvent` serializes once, signs `aingle-connect-v1` followed by a newline and the UTF-8 body, and returns a frozen envelope with `raw`, `signature`, `digest` and `subject`. The body limit is 16 KiB. Persist that envelope before delivery if you need recovery. On a timeout or temporary transport failure, retry `sendEvent(endpoint, signed)` with the same envelope and backoff. The optional third argument sets the deadline in milliseconds (default 30,000). Redirects are rejected. Only an explicit `http://127.0.0.1:PORT/v1/events` endpoint is accepted.
 
 The SDK checks the subject and BLAKE3-256 digest, action hash format and duplicate flag against the HTTP status. A first delivery returns 201 and a replay returns 200 with the original action. HTTP 409 with `collision` means the ID already belongs to different bytes. `verifyEvent` checks the producer signature against an independently trusted 32-byte public key. Verify inclusion in a signed workspace revision separately in Studio.

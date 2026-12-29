@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { signEvent, sendEvent, verifyEvent } from '@apilium/aingle-sdk/connect';
+import { blake3 } from '@noble/hashes/blake3.js';
 import { AIngleError } from '@apilium/aingle-sdk';
 
 const vector = JSON.parse(await readFile(new URL('./connect-vector.json', import.meta.url)));
@@ -133,5 +134,91 @@ test('loopback deliveries replay exactly, reject redirects and check receipt fie
   ]) {
     body = { ...receipt, ...patch };
     await assert.rejects(sendEvent(endpoint, signed), /receipt/);
+  }
+});
+
+const account = {
+  predicate: 'urn:aingle:relation:v1:paidBy',
+  object: 'urn:aingle:entity:v1:lab:Account:' + 'a'.repeat(64),
+};
+
+test('typed relationships match the Python signature and preserve order', () => {
+  const key = Uint8Array.from({ length: 32 }, (_, i) => i);
+  const signed = signEvent({ ...event, relations: [account] }, key);
+  assert.equal(
+    signed.signature,
+    '47692b0b6bfcd49f456af54be9b9567f44bb565522de4415ee6829a19da9e9b7e01ca1aa766caab2b7b4a75dd96408d10e438da979a456f9c22feba695afdb0d',
+  );
+  assert.equal(signed.subject, vector.subject);
+  const relations = Array.from({ length: 4 }, (_, i) => ({
+    ...account,
+    predicate: account.predicate + i,
+  }));
+  const full = signEvent({ ...event, relations }, seed);
+  assert.deepEqual(JSON.parse(full.raw).relations, relations);
+  assert.ok(verifyEvent(full, Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url')));
+});
+
+test('reject ambiguous, malformed, oversized and cross-source relationships', () => {
+  const { predicate, object } = account;
+  for (const relations of [
+    null,
+    [],
+    {},
+    [null],
+    [predicate],
+    [{ predicate }],
+    [{ object }],
+    [{ ...account, field: 'private' }],
+    [account, { ...account, object: object.replace('Account', 'Customer') }],
+    Array.from({ length: 5 }, (_, i) => ({ ...account, predicate: predicate + i })),
+    ...[
+      null,
+      1,
+      'urn:aingle:decision:v1:agent',
+      predicate + '\n',
+      predicate + 'x'.repeat(48),
+      'urn:aingle:relation:v1:_x',
+    ].map((predicate) => [{ predicate, object }]),
+    ...[
+      null,
+      1,
+      object.replace('lab', 'other'),
+      object.replace('Account', '_x'),
+      object.slice(0, -1),
+      object + '0',
+      object.slice(0, -1) + 'A',
+      object + '\n',
+    ].map((object) => [{ predicate, object }]),
+  ])
+    assert.throws(() => signEvent({ ...event, relations }, seed), TypeError);
+  const source = 'lab.site';
+  assert.doesNotThrow(() =>
+    signEvent(
+      { ...event, source, relations: [{ predicate, object: object.replace('lab', source) }] },
+      seed,
+    ),
+  );
+  assert.throws(() =>
+    signEvent(
+      { ...event, source, relations: [{ predicate, object: object.replace('lab', 'labXsite') }] },
+      seed,
+    ),
+  );
+});
+
+test('verification rejects duplicate raw relation keys even with a valid signature', () => {
+  const valid = signEvent({ ...event, relations: [account], summary: 'A "key": value' }, seed);
+  const pin = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+  assert.ok(verifyEvent(valid, pin));
+  for (const raw of [
+    valid.raw.replace('"object":', '"\\u006fbject":"ignored","object":'),
+    valid.raw.replace('"relations":', '"relations":[],"relations":'),
+  ]) {
+    const signature = sign(null, Buffer.from('aingle-connect-v1\n' + raw), privateKey).toString(
+      'hex',
+    );
+    const digest = Buffer.from(blake3(Buffer.from(raw))).toString('hex');
+    assert.equal(verifyEvent({ ...valid, raw, signature, digest }, pin), false);
   }
 });

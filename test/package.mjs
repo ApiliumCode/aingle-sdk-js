@@ -35,7 +35,13 @@ try {
     const client = new AIngleClient();
     const read = (id: string): Promise<Triple> => client.getTriple(id);
     const event: ConnectEvent = ${vector.raw};
-    const signed: SignedEvent = signEvent(event, crypto.getRandomValues(new Uint8Array(32)));
+    const seed = crypto.getRandomValues(new Uint8Array(32));
+    const signed: SignedEvent = signEvent(event, seed);
+    const linked = signEvent({ ...event, relations: [{
+      predicate: 'urn:aingle:relation:v1:paidBy',
+      object: 'urn:aingle:entity:v1:lab:Account:' + 'a'.repeat(64),
+    }] }, seed);
+    if (linked.digest === signed.digest || linked.subject !== signed.subject) throw Error('Relation mismatch');
     const publicKey = new Uint8Array([${[...Buffer.from(vector.publicKey, 'hex')]}]);
     if (version !== '${pkg.version}' || !verifyEvent(${JSON.stringify({ ...vector, publicKey: undefined })}, publicKey)
         || signed.digest !== '${vector.digest}' || typeof read !== 'function') throw Error('Package mismatch');
