@@ -1,18 +1,24 @@
-# AIngle Cortex SDK for JavaScript/TypeScript
+# AIngle Córtex SDK for JavaScript and TypeScript
 
-The official JavaScript and TypeScript SDK for [AIngle](https://github.com/ApiliumCode/aingle-sdk-js), the verifiable memory cortex for AI agents. AIngle is a semantic graph plus vector memory served over a REST API, so your agents can remember, recall, and reason over durable, queryable knowledge.
+This development build targets Córtex 0.15. The REST client uses native `fetch` in Node.js 18+ and modern browsers. An optional `/connect` export signs events for a local Studio producer. The two entry points use separate endpoints and credentials.
 
-The SDK is a thin, typed HTTP client. It uses the native `fetch` available in Node.js 18 and later, and it ships with zero runtime dependencies.
+## Install from a checkout
 
-## Installation
+Run these commands in the SDK repository.
 
-```bash
-npm install @apilium/aingle-sdk
-# or
-yarn add @apilium/aingle-sdk
-# or
-pnpm add @apilium/aingle-sdk
+```sh
+npm ci --ignore-scripts
+npm pack
 ```
+
+Install the resulting archive in your application.
+
+```sh
+npm install /path/to/apilium-aingle-sdk-0.15.0-dev.tgz
+```
+
+Use ESM imports in an `.mjs` file or an application with `"type": "module"`. Both exports include TypeScript declarations for NodeNext and bundlers. The REST entry point also loads as native browser ESM from the installed `dist/index.js` with its relative modules. The Connect entry point uses `@noble/curves` and `@noble/hashes`. Use a bundler for browser-side verification. Keep producer keys and delivery in a trusted process. Browser requests to Córtex require an allowed origin.
+
 
 ## Quick Start
 
@@ -130,30 +136,46 @@ try {
 }
 ```
 
+## Exact RDF filters
+
+`listTriples` JSON-encodes the object parameter. The literal `'42'`, the number `42`, the literal `'{"node":"urn:b"}'` and the reference `{ node: 'urn:b' }` are four distinct values. You can pass the bracketed terms returned by Córtex to the read methods. Use bare names on writes. Omit `importance` to use the server default or pass `0` explicitly.
+
+## Deliver signed events to Studio
+
+Enable the optional webhook in Studio 0.15 using its `docs/connect.md` guide and register the producer's public Ed25519 key under its source name. Supply the matching 32-byte private seed from your own secure key store. This Node example accepts an event and a port supplied by the caller.
+
+```js
+import { signEvent, sendEvent, verifyEvent } from '@apilium/aingle-sdk/connect';
+
+export async function deliver(event, seed, trustedPublicKey, port) {
+  const signed = signEvent(event, seed);
+  if (!verifyEvent(signed, trustedPublicKey)) throw Error('Unexpected producer key');
+  const endpoint = `http://127.0.0.1:${port}/v1/events`;
+  const receipt = await sendEvent(endpoint, signed);
+  return { signed, receipt };
+}
+```
+
+The event requires `source`, `id`, `kind`, `agent`, `occurredAt` (RFC 3339) and `summary`. The kind is `fact`, `memory`, `decision`, `action`, `outcome` or `correction`. List up to 32 distinct evidence URIs in `dependsOn`. Only a correction requires and permits `supersedes`. Give the correction a new ID. Keep secrets and personal data out of events. Studio retains the exact signed bytes.
+
+`signEvent` serializes once, signs `aingle-connect-v1` followed by a newline and the UTF-8 body, and returns a frozen envelope with `raw`, `signature`, `digest` and `subject`. The body limit is 16 KiB. Persist that envelope before delivery if you need recovery. On a timeout or temporary transport failure, retry `sendEvent(endpoint, signed)` with the same envelope and backoff. The optional third argument sets the deadline in milliseconds (default 30,000). Redirects are rejected. Only an explicit `http://127.0.0.1:PORT/v1/events` endpoint is accepted.
+
+The SDK checks the subject and BLAKE3-256 digest, action hash format and duplicate flag against the HTTP status. A first delivery returns 201 and a replay returns 200 with the original action. HTTP 409 with `collision` means the ID already belongs to different bytes. `verifyEvent` checks the producer signature against an independently trusted 32-byte public key. Verify inclusion in a signed workspace revision separately in Studio. The SDK provides no access to private Studio history.
+
 ## Development
 
-```bash
-# Install dependencies
-npm install
-
-# Type-check
+```sh
+npm ci --ignore-scripts
 npm run typecheck
-
-# Build
-npm run build
-
-# Run tests
-npm test
-
-# Lint
 npm run lint
+npm test
+npx playwright install chromium --only-shell
+npm run test:pack
+npm run test:cortex -- /path/to/aingle-cortex
 ```
+
+The packaging test installs a fresh tarball into an isolated consumer, checks both TypeScript resolutions and exercises native ESM and the browser bundle in Chromium. The Córtex test starts a disposable process on loopback with volatile storage. You can also supply a Córtex commit or tag as `cortex_ref` when manually dispatching CI.
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE).
-
-## Links
-
-- [AIngle Core](https://github.com/ApiliumCode/aingle)
-- [Documentation](https://docs.apilium.com)
+[Apache-2.0](LICENSE).

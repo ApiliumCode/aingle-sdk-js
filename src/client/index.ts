@@ -1,13 +1,12 @@
 /**
  * AIngleClient - HTTP client for the AIngle Cortex REST API.
  *
- * AIngle is the verifiable memory cortex for AI agents: a semantic graph plus
- * vector memory served over REST. This client uses the native `fetch` (Node
- * 18+ global) and has zero runtime dependencies.
+ * The REST entry point uses native fetch. Only the separate Connect entry
+ * point imports the signing and hashing libraries.
  */
 
+import { requestJson } from '../http.js';
 import {
-  AIngleError,
   type BatchTriplesResponse,
   type CreateTriple,
   type HealthResponse,
@@ -28,7 +27,7 @@ import {
   type SubjectsResponse,
   type Triple,
   type Value,
-} from '../types';
+} from '../types/index.js';
 
 export interface AIngleClientConfig {
   /** Base URL of the AIngle Cortex server. Default: `http://127.0.0.1:19090`. */
@@ -84,7 +83,7 @@ export class AIngleClient {
       entry_type: entryType,
       data,
       tags: options.tags ?? [],
-      importance: options.importance ?? 0,
+      importance: options.importance,
       embedding: options.embedding,
     });
   }
@@ -121,11 +120,7 @@ export class AIngleClient {
   // Triples
   // -------------------------------------------------------------------------
 
-  createTriple(
-    subject: string,
-    predicate: string,
-    object: Value,
-  ): Promise<Triple> {
+  createTriple(subject: string, predicate: string, object: Value): Promise<Triple> {
     return this.request<Triple>('POST', '/api/v1/triples', {
       subject,
       predicate,
@@ -135,9 +130,9 @@ export class AIngleClient {
 
   listTriples(options: ListTriplesOptions = {}): Promise<ListTriplesResponse> {
     const query = this.buildQuery({
-      subject: options.subject,
-      predicate: options.predicate,
-      object: encodeValue(options.object),
+      subject: filterName(options.subject),
+      predicate: filterName(options.predicate),
+      object: JSON.stringify(filterValue(options.object)),
       limit: options.limit,
       offset: options.offset,
     });
@@ -151,17 +146,11 @@ export class AIngleClient {
   }
 
   getTriple(id: string): Promise<Triple> {
-    return this.request<Triple>(
-      'GET',
-      `/api/v1/triples/${encodeURIComponent(id)}`,
-    );
+    return this.request<Triple>('GET', `/api/v1/triples/${encodeURIComponent(id)}`);
   }
 
   deleteTriple(id: string): Promise<void> {
-    return this.request<void>(
-      'DELETE',
-      `/api/v1/triples/${encodeURIComponent(id)}`,
-    );
+    return this.request<void>('DELETE', `/api/v1/triples/${encodeURIComponent(id)}`);
   }
 
   // -------------------------------------------------------------------------
@@ -170,42 +159,34 @@ export class AIngleClient {
 
   query(options: QueryOptions = {}): Promise<QueryResponse> {
     return this.request<QueryResponse>('POST', '/api/v1/query', {
-      subject: options.subject,
-      predicate: options.predicate,
-      object: options.object,
+      subject: filterName(options.subject),
+      predicate: filterName(options.predicate),
+      object: filterValue(options.object),
       limit: options.limit,
     });
   }
 
   subjects(options: SubjectsOptions = {}): Promise<SubjectsResponse> {
     const query = this.buildQuery({
-      predicate: options.predicate,
+      predicate: filterName(options.predicate),
       limit: options.limit,
     });
-    return this.request<SubjectsResponse>(
-      'GET',
-      `/api/v1/query/subjects${query}`,
-    );
+    return this.request<SubjectsResponse>('GET', `/api/v1/query/subjects${query}`);
   }
 
   predicates(options: PredicatesOptions = {}): Promise<PredicatesResponse> {
     const query = this.buildQuery({
-      subject: options.subject,
+      subject: filterName(options.subject),
       limit: options.limit,
     });
-    return this.request<PredicatesResponse>(
-      'GET',
-      `/api/v1/query/predicates${query}`,
-    );
+    return this.request<PredicatesResponse>('GET', `/api/v1/query/predicates${query}`);
   }
 
   // -------------------------------------------------------------------------
   // Internals
   // -------------------------------------------------------------------------
 
-  private buildQuery(
-    params: Record<string, string | number | undefined>,
-  ): string {
+  private buildQuery(params: Record<string, string | number | undefined>): string {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined) {
@@ -216,11 +197,7 @@ export class AIngleClient {
     return qs ? `?${qs}` : '';
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = {};
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -229,79 +206,25 @@ export class AIngleClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (this.timeoutMs !== undefined) {
-      timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+    const response = await requestJson(
+      this.baseUrl + path,
+      {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller.signal,
-      });
-    } catch (err) {
-      if (controller.signal.aborted) {
-        throw new AIngleError(0, `Request timed out after ${this.timeoutMs}ms`);
-      }
-      throw new AIngleError(
-        0,
-        err instanceof Error ? err.message : 'Network request failed',
-      );
-    } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-    }
-
-    if (!response.ok) {
-      throw new AIngleError(response.status, await extractError(response));
-    }
-
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    const text = await response.text();
-    if (text.length === 0) {
-      return undefined as T;
-    }
-    return JSON.parse(text) as T;
+      },
+      this.timeoutMs,
+    );
+    return response.body as T;
   }
 }
 
-/** Encode a triple `Value` for use in a URL query parameter. */
-function encodeValue(value: Value | undefined): string | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value === 'object') {
-    return JSON.stringify(value);
-  }
-  return String(value);
+// Córtex displays named terms with angle brackets. Only unwrap references,
+// never string literals that happen to look like IRIs or JSON values.
+function filterName(name?: string): string | undefined {
+  return name?.startsWith('<') && name.endsWith('>') ? name.slice(1, -1) : name;
 }
 
-/** Pull a human-readable message out of a non-2xx response body. */
-async function extractError(response: Response): Promise<string> {
-  const fallback = response.statusText || `HTTP ${response.status}`;
-  try {
-    const text = await response.text();
-    if (text.length === 0) {
-      return fallback;
-    }
-    try {
-      const parsed = JSON.parse(text) as {
-        message?: string;
-        error?: string;
-      };
-      return parsed.message ?? parsed.error ?? text;
-    } catch {
-      return text;
-    }
-  } catch {
-    return fallback;
-  }
+function filterValue(value?: Value): Value | undefined {
+  return typeof value === 'object' ? { node: filterName(value.node)! } : value;
 }

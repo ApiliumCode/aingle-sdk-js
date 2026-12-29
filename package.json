@@ -1,6 +1,6 @@
 {
   "name": "@apilium/aingle-sdk",
-  "version": "0.2.0",
+  "version": "0.15.0-dev",
   "description": "AIngle Cortex SDK for JavaScript/TypeScript - the verifiable memory cortex for AI agents",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./connect": {
+      "types": "./dist/connect.d.ts",
+      "default": "./dist/connect.js"
     }
   },
   "files": [
@@ -17,12 +21,12 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest",
-    "test:coverage": "vitest --coverage",
-    "lint": "eslint src --ext .ts,.tsx",
-    "lint:fix": "eslint src --ext .ts,.tsx --fix",
-    "format": "prettier --write \"src/**/*.ts\"",
-    "prepublishOnly": "npm run build"
+    "test": "npm run build && node --test test/client.test.mjs test/connect.test.mjs",
+    "test:pack": "node test/package.mjs",
+    "test:cortex": "npm run build && node test/cortex.mjs",
+    "prepack": "npm run build",
+    "format": "prettier --write \"src/**/*.ts\" \"test/*.mjs\"",
+    "lint": "prettier --check \"src/**/*.ts\" \"test/*.mjs\""
   },
   "repository": {
     "type": "git",
@@ -44,15 +48,22 @@
   },
   "homepage": "https://github.com/ApiliumCode/aingle-sdk-js#readme",
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@typescript-eslint/eslint-plugin": "^7.0.0",
-    "@typescript-eslint/parser": "^7.0.0",
-    "eslint": "^8.57.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.62.0",
     "prettier": "^3.2.0",
-    "typescript": "^5.4.0",
-    "vitest": "^1.6.0"
+    "typescript": "5.9.3"
   },
   "engines": {
     "node": ">=18.0.0"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "prettier": {
+    "singleQuote": true,
+    "printWidth": 100
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.8",
+    "@noble/hashes": "1.8.2"
   }
 }
