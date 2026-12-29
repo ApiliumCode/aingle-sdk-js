@@ -40,6 +40,9 @@ try {
     const linked = signEvent({ ...event, relations: [{
       predicate: 'urn:aingle:relation:v1:paidBy',
       object: 'urn:aingle:entity:v1:lab:Account:' + 'a'.repeat(64),
+    }, {
+      predicate: 'urn:aingle:relation:v1:billedTo',
+      object: 'urn:aingle:shared:v1:' + 'b'.repeat(64) + ':Account:' + 'a'.repeat(64),
     }] }, seed);
     if (linked.digest === signed.digest || linked.subject !== signed.subject) throw Error('Relation mismatch');
     const publicKey = new Uint8Array([${[...Buffer.from(vector.publicKey, 'hex')]}]);

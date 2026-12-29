@@ -159,6 +159,28 @@ test('typed relationships match the Python signature and preserve order', () => 
   assert.ok(verifyEvent(full, Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url')));
 });
 
+test('shared relationships match the cross-language vector and require a strict scope', () => {
+  const key = Uint8Array.from({ length: 32 }, (_, i) => i);
+  const target = 'urn:aingle:shared:v1:' + 'b'.repeat(64) + ':Account:' + 'a'.repeat(64);
+  const linked = (object) => ({ ...event, relations: [{ ...account, object }] });
+  assert.equal(
+    signEvent(linked(target), key).signature,
+    'd5ef0c44efa3f6aa9ef240f3374e46094eb97116855778d1a89cd61d005a48b1745b6f2c403cfa4325b8ce5aa0fd4d69ff8cb6f35fc4e5501bdc59c7e0b9ac0c',
+  );
+  const signed = signEvent(linked(target), seed);
+  assert.ok(verifyEvent(signed, Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url')));
+  for (const bad of [
+    target.replace('bb', 'b'),
+    target.replace('bb', 'Bb'),
+    target.replace('Account', '_Account'),
+    target.slice(0, -1) + 'A',
+    target + '\n',
+    target.replace('shared', 'entity'),
+    target.replace('shared:v1', 'shared:v2'),
+  ])
+    assert.throws(() => signEvent(linked(bad), key), TypeError);
+});
+
 test('reject ambiguous, malformed, oversized and cross-source relationships', () => {
   const { predicate, object } = account;
   for (const relations of [

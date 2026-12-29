@@ -159,8 +159,8 @@ export async function deliver(event, seed, trustedPublicKey, port) {
 The event requires `source`, `id`, `kind`, `agent`, `occurredAt` (RFC 3339) and `summary`. The kind is `fact`, `memory`, `decision`, `action`, `outcome` or `correction`. List up to 32 distinct evidence URIs in `dependsOn`. Only a correction requires and permits `supersedes`. Give the correction a new ID. Keep secrets and personal data out of events. Studio retains the exact signed bytes.
 
 Optionally include one to four signed links in `relations`. Each object has
-exactly two fields. Use a distinct `predicate` for each link and scope the
-`object` to the event source. For a source named `lab`, a synthetic example is
+exactly two fields. Use a distinct `predicate` for each link. A local
+`object` must match the event source, as in this example for `lab`.
 
 ```json
 [{"predicate":"urn:aingle:relation:v1:paidBy","object":"urn:aingle:entity:v1:lab:Account:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
@@ -169,6 +169,12 @@ exactly two fields. Use a distinct `predicate` for each link and scope the
 The role and entity type must match `[A-Za-z][A-Za-z0-9_]{0,47}`. Supply an
 opaque 64-character lowercase hexadecimal identifier. The SDK signs the
 provided value verbatim. Keep raw business identifiers outside the event.
+
+A Studio observer with an approved cross-source mapping can also emit
+`urn:aingle:shared:v1:<scope>:<Entity>:<digest>`. The scope and digest each
+contain 64 lowercase hexadecimal characters. The SDK checks the format and
+signs the link as supplied. Studio controls approval. Keep the correlation
+secret out of the event.
 
 `signEvent` serializes once, signs `aingle-connect-v1` followed by a newline and the UTF-8 body, and returns a frozen envelope with `raw`, `signature`, `digest` and `subject`. The body limit is 16 KiB. Persist that envelope before delivery if you need recovery. On a timeout or temporary transport failure, retry `sendEvent(endpoint, signed)` with the same envelope and backoff. The optional third argument sets the deadline in milliseconds (default 30,000). Redirects are rejected. Only an explicit `http://127.0.0.1:PORT/v1/events` endpoint is accepted.
 

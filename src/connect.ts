@@ -69,6 +69,13 @@ function iri(value: unknown) {
   return text(value, 1024) && /^(?:https?:\/\/|urn:)[^<>"{}|\\^\x00-\x20]+$/.test(value);
 }
 
+function validTarget(object: unknown, prefix: string) {
+  if (typeof object !== 'string') return false;
+  if (object.startsWith(prefix))
+    return /^[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$/.test(object.slice(prefix.length));
+  return /^urn:aingle:shared:v1:[0-9a-f]{64}:[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$/.test(object);
+}
+
 function validRelations(value: unknown, source: string) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 4) return false;
   const seen = new Set<string>();
@@ -87,9 +94,7 @@ function validRelations(value: unknown, source: string) {
       typeof predicate !== 'string' ||
       !/^urn:aingle:relation:v1:[A-Za-z][A-Za-z0-9_]{0,47}$/.test(predicate) ||
       seen.has(predicate) ||
-      typeof object !== 'string' ||
-      !object.startsWith(prefix) ||
-      !/^[A-Za-z][A-Za-z0-9_]{0,47}:[0-9a-f]{64}$/.test(object.slice(prefix.length))
+      !validTarget(object, prefix)
     )
       return false;
     seen.add(predicate);
