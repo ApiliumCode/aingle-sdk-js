@@ -1,7 +1,7 @@
 /**
  * AIngle Cortex SDK type definitions.
  *
- * These models mirror the AIngle Cortex REST API (v0.2). AIngle is the
+ * These models mirror the AIngle Cortex REST API (v0.15). AIngle is the
  * verifiable memory cortex for AI agents: a semantic graph plus vector memory
  * served over REST.
  */
@@ -143,7 +143,11 @@ export interface BatchTriplesResponse {
 export interface QueryResponse {
   matches: Triple[];
   total: number;
-  pattern: unknown;
+  pattern: {
+    subject: string | null;
+    predicate: string | null;
+    object: Value | null;
+  };
 }
 
 export interface SubjectsResponse {

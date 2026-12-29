@@ -6,6 +6,6 @@
  * @packageDocumentation
  */
 
-export { AIngleClient, type AIngleClientConfig } from './client';
-export * from './types';
-export { version } from './version';
+export { AIngleClient, type AIngleClientConfig } from './client/index.js';
+export * from './types/index.js';
+export { version } from './version.js';
