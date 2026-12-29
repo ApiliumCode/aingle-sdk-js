@@ -1,7 +1,7 @@
 {
   "name": "@apilium/aingle-sdk",
-  "version": "0.15.0-dev",
-  "description": "AIngle Cortex SDK for JavaScript/TypeScript - the verifiable memory cortex for AI agents",
+  "version": "0.15.0",
+  "description": "AIngle Cortex SDK for JavaScript/TypeScript - signed ingestion and revision-scoped graph history",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {

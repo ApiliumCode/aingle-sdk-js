@@ -1,10 +1,10 @@
 # AIngle Córtex SDK for JavaScript and TypeScript
 
-This development build targets Córtex 0.15. The REST client uses native `fetch` in Node.js 18+ and modern browsers. The optional `/connect` export signs events for a local Studio producer. The Node-only `/history` export reads an authorized projection of Studio history. Each service has its own endpoint and credentials.
+Version 0.15.0 supports Córtex and Studio 0.15.0. The REST client uses native `fetch` in Node.js 18+ and modern browsers. The optional `/connect` export signs events for a local Studio producer. The Node-only `/history` export reads an authorized projection of Studio history. Each service has its own endpoint and credentials.
 
-## Install from a checkout
+## Installation
 
-Run these commands in the SDK repository.
+Download the tarball and verify the checksum from [GitHub Releases](https://github.com/ApiliumCode/aingle-sdk-js/releases/tag/v0.15.0). To build the same package from source, run these commands in the SDK repository.
 
 ```sh
 npm ci --ignore-scripts
@@ -14,7 +14,7 @@ npm pack
 Install the resulting archive in your application.
 
 ```sh
-npm install /path/to/apilium-aingle-sdk-0.15.0-dev.tgz
+npm install /path/to/apilium-aingle-sdk-0.15.0.tgz
 ```
 
 Use ESM imports in an `.mjs` file or an application with `"type": "module"`. All exports include TypeScript declarations for NodeNext and bundlers. The REST entry point also loads as native browser ESM from the installed `dist/index.js` with its relative modules. The Connect entry point uses `@noble/curves` and `@noble/hashes`. Use a bundler for browser-side verification. Keep producer keys and delivery in a trusted process. Browser requests to Córtex require an allowed origin.
