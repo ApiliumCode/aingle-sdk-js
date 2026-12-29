@@ -43,7 +43,22 @@ try {
   `,
   );
   const tsc = resolve('node_modules/typescript/bin/tsc');
-  node([tsc, '--target', 'ES2022', '--strict', '--module', 'NodeNext', 'consumer.ts']);
+  await writeFile(
+    join(cwd, 'reader.ts'),
+    `
+    import { HistoryClient, type HistoryConfig, type MemoryResult, type ImpactResult } from '@apilium/aingle-sdk/history';
+    export async function inspect(config: HistoryConfig, subject: string) {
+      const history = new HistoryClient(config);
+      const { base } = await history.head();
+      const memory: MemoryResult = await history.memory(subject, { base, target: base });
+      const impact: ImpactResult = await history.impact(subject, { base, target: base, depth: 2 });
+      return [memory.records, impact.decisions];
+    }
+    if (typeof HistoryClient !== 'function') throw Error('Missing Node history entry point');
+  `,
+  );
+  node([tsc, '--target', 'ES2022', '--strict', '--module', 'NodeNext', 'consumer.ts', 'reader.ts']);
+  node(['reader.js']);
   node([
     tsc,
     '--target',
@@ -55,6 +70,7 @@ try {
     'bundler',
     '--noEmit',
     'consumer.ts',
+    'reader.ts',
   ]);
   // crypto.getRandomValues is global on the web and Node 20+. Supply it explicitly on 18.
   node([

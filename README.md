@@ -1,6 +1,6 @@
 # AIngle Córtex SDK for JavaScript and TypeScript
 
-This development build targets Córtex 0.15. The REST client uses native `fetch` in Node.js 18+ and modern browsers. An optional `/connect` export signs events for a local Studio producer. The two entry points use separate endpoints and credentials.
+This development build targets Córtex 0.15. The REST client uses native `fetch` in Node.js 18+ and modern browsers. The optional `/connect` export signs events for a local Studio producer. The Node-only `/history` export reads an authorized projection of Studio history. Each service has its own endpoint and credentials.
 
 ## Install from a checkout
 
@@ -17,7 +17,7 @@ Install the resulting archive in your application.
 npm install /path/to/apilium-aingle-sdk-0.15.0-dev.tgz
 ```
 
-Use ESM imports in an `.mjs` file or an application with `"type": "module"`. Both exports include TypeScript declarations for NodeNext and bundlers. The REST entry point also loads as native browser ESM from the installed `dist/index.js` with its relative modules. The Connect entry point uses `@noble/curves` and `@noble/hashes`. Use a bundler for browser-side verification. Keep producer keys and delivery in a trusted process. Browser requests to Córtex require an allowed origin.
+Use ESM imports in an `.mjs` file or an application with `"type": "module"`. All exports include TypeScript declarations for NodeNext and bundlers. The REST entry point also loads as native browser ESM from the installed `dist/index.js` with its relative modules. The Connect entry point uses `@noble/curves` and `@noble/hashes`. Use a bundler for browser-side verification. Keep producer keys and delivery in a trusted process. Browser requests to Córtex require an allowed origin.
 
 
 ## Quick Start
@@ -160,7 +160,33 @@ The event requires `source`, `id`, `kind`, `agent`, `occurredAt` (RFC 3339) and 
 
 `signEvent` serializes once, signs `aingle-connect-v1` followed by a newline and the UTF-8 body, and returns a frozen envelope with `raw`, `signature`, `digest` and `subject`. The body limit is 16 KiB. Persist that envelope before delivery if you need recovery. On a timeout or temporary transport failure, retry `sendEvent(endpoint, signed)` with the same envelope and backoff. The optional third argument sets the deadline in milliseconds (default 30,000). Redirects are rejected. Only an explicit `http://127.0.0.1:PORT/v1/events` endpoint is accepted.
 
-The SDK checks the subject and BLAKE3-256 digest, action hash format and duplicate flag against the HTTP status. A first delivery returns 201 and a replay returns 200 with the original action. HTTP 409 with `collision` means the ID already belongs to different bytes. `verifyEvent` checks the producer signature against an independently trusted 32-byte public key. Verify inclusion in a signed workspace revision separately in Studio. The SDK provides no access to private Studio history.
+The SDK checks the subject and BLAKE3-256 digest, action hash format and duplicate flag against the HTTP status. A first delivery returns 201 and a replay returns 200 with the original action. HTTP 409 with `collision` means the ID already belongs to different bytes. `verifyEvent` checks the producer signature against an independently trusted 32-byte public key. Verify inclusion in a signed workspace revision separately in Studio.
+
+## Read historical memory and decision impact in Node.js
+
+Enable the local history service in Studio and obtain a private `.aingle-reader` file from the project operator. The following example needs both the `memory` and `impact` grants. Keep the file outside the repository and browser bundle. Pass its path as the first argument to your Node program. The optional second argument is a historical revision hash, such as a prior Connect receipt's `action`.
+
+```js
+import { readFile } from 'node:fs/promises';
+import { HistoryClient } from '@apilium/aingle-sdk/history';
+
+const config = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const history = new HistoryClient(config);
+const { base } = await history.head();
+const target = process.argv[3] ?? base;
+const memory = await history.memory('urn:agent:lab', { base, target, limit: 32 });
+const impact = await history.impact('urn:evidence:abc', { base, target, depth: 4 });
+console.log(memory.records.length, impact.decisions.length);
+if (impact.truncated || impact.missing.length) console.warn('Partial dependency graph');
+```
+
+The reader file contains `endpoint` (exactly `http://127.0.0.1:PORT`), the pinned project public key `signer`, a `keyId` and a private 32-byte `secret` in lowercase hex. The client authenticates the exact request and response bytes with HMAC-SHA256. It connects directly without cookies, proxies or redirects. The secret stays local. Keep clocks synchronized within 30 seconds. Set `timeoutMs` to shorten the 30-second deadline. Requests are limited to 8 KiB and responses to 4 MiB.
+
+Both reads require `base` (the current head) and `target` (the revision to inspect). Both accept a `limit` of 1–128 records, default 32. Impact accepts `depth` of 1–8 hops, default 4. Every decision path lists row IDs from the starting evidence toward dependent events. Each corresponding row points back to the preceding node through `dependsOn`. Check `missing` and `truncated` before drawing conclusions. A dependency identifies what to review. It does not establish causality.
+
+The response MAC authenticates the local service. A row's `actor` identifies the workspace signer when available. The optional `verifiedProducer` reports Studio's check against a pinned producer key. Independent verification still requires the original producer bytes and trusted public key.
+
+Handle `AIngleError.status` for rejected credentials (401), insufficient scope (403), conflicts (409) and rate limits (429). On a stale head, obtain a fresh `base` and explicitly choose whether to retain the historical target. The reader never retries or switches revisions automatically.
 
 ## Development
 
