@@ -224,4 +224,4 @@ The packaging test installs a fresh tarball into an isolated consumer, checks bo
 
 ## License
 
-[Apache-2.0](LICENSE).
+This SDK remains under [Apache 2.0](LICENSE). You can use it in commercial applications. AIngle Community 0.17 uses [MPL 2.0](https://www.mozilla.org/MPL/2.0/) for the engine. Separate Enterprise modules and services are offered by contract. Earlier engine releases keep their original terms.
