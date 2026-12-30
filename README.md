@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/ApiliumCode/aingle/main/assets/aingle.svg" width="56" height="56" alt="AIngle">
+
 # AIngle Córtex SDK for JavaScript and TypeScript
 
 Version 0.15.0 supports Córtex and Studio 0.15.0. The REST client uses native `fetch` in Node.js 18+ and modern browsers. The optional `/connect` export signs events for a local Studio producer. The Node-only `/history` export reads an authorized projection of Studio history. Each service has its own endpoint and credentials.
